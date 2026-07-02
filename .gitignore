@@ -1,0 +1,6 @@
+.env
+*.xlsx
+*.csv
+.~lock.*
+__pycache__/
+.venv/
