@@ -135,6 +135,18 @@ python map-to-anbietungsliste.py --source-sheet Metadaten
 
 Das Quell-Sheet wird bevorzugt unter dem Namen `Metadaten` gesucht. Fehlt es, erkennt das Script automatisch das erste Sheet mit den erwarteten Spalten (außer `Anbietungsliste`).
 
+**Archivwert-Vorschlag und Flag „stark vernetzt“**
+
+Die Spalte `Vorschlag Archivwert` setzt sich aus einer Grundkategorie (A/B/C, abgeleitet aus `Art der Daten`) und optionalen Zusatzhinweisen in eckigen Klammern zusammen. Der Hinweis **`stark vernetzt`** wird angehängt, wenn `Relationship_Count >= 5`.
+
+| Aspekt | Erklärung |
+|--------|-----------|
+| **Funktion** | Kennzeichnet Packages, die im UC6-Relationship-Graphen viele Verknüpfungen haben — typischerweise zentrale ETL-Schritte oder Hubs. Er ändert die Grundkategorie (A/B/C) nicht, sondern ergänzt sie nur. |
+| **Wert** | `Relationship_Count` aus dem Harvest: Anzahl Kanten, an denen das Package als Quelle oder Ziel vorkommt. |
+| **Schwellwert** | `5` (`HIGH_RELATIONSHIP_COUNT` in `map-to-anbietungsliste.py`), kalibriert für den UC6-Graphen (~20 Packages). |
+
+Beispiel: `A (archivwürdig) [stark vernetzt, Lizenz fehlt]`
+
 ### Umgebungsvariablen ohne `.env`
 
 ```bash
