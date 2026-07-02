@@ -66,10 +66,25 @@ UC6_ROOT_PACKAGE=fairagro-uc6
 | `pandas` | Tabellenaufbereitung und Export |
 | `openpyxl` | Excel-Export (`.xlsx`) |
 | `python-dotenv` | Laden der `.env`-Konfiguration |
+| `networkx` | Graph-Visualisierung (`visualise-relations.py`) |
+| `matplotlib` | Graph-Rendering (`visualise-relations.py`) |
+
+## Pipeline (empfohlene Reihenfolge)
+
+```bash
+# 1. Metadaten von AgriHUB harvesten
+python agrihub-uc6.py
+
+# 2. Anbietungsliste-Tab in die Excel-Datei schreiben
+python map-to-anbietungsliste.py
+
+# 3. Optional: Relationship-Graph visualisieren
+python visualise-relations.py
+```
 
 ## CLI-Nutzung
 
-### Standard-Ausführung
+### 1. Metadaten harvesten (`agrihub-uc6.py`)
 
 ```bash
 python agrihub-uc6.py
@@ -80,16 +95,45 @@ Das Script:
 1. Lädt die Konfiguration aus `.env`
 2. Verbindet sich authentifiziert mit AgriHUB
 3. Startet BFS-Traversierung ab `UC6_ROOT_PACKAGE`
-4. Schreibt drei Ausgabedateien in das Verzeichnis `output/`
+4. Schreibt alle Ausgabedateien in das Verzeichnis `output/`
 
 **Erwartete Log-Ausgabe:**
 
 ```
 INFO: Starte Harvesting ab: FAIRagro UC6 (fairagro-uc6)
-INFO: 21 packages, 154 relationships exported.
+INFO: 21 packages, 94 relationships, 28 resources exported.
 INFO: Metadata: output/UC6_Metadaten_Archivierung.xlsx
 INFO: Graph: output/UC6_Relationship_Graph.csv
+INFO: Resources: output/UC6_Resources.csv
+INFO: Package JSON: 21 files in output/packages
 ```
+
+### 2. Anbietungsliste mappen (`map-to-anbietungsliste.py`)
+
+Liest das Sheet `Metadaten` aus der Harvest-Excel und schreibt ein zweites Sheet `Anbietungsliste` mit archivspezifischen Spalten (Herkunft, Erhebungszeitraum, personenbezogene Daten, Nachnutzung, Archivwert-Vorschlag).
+
+```bash
+python map-to-anbietungsliste.py
+```
+
+**CLI-Optionen:**
+
+| Flag | Standard | Beschreibung |
+|------|----------|--------------|
+| `--input` | `output/UC6_Metadaten_Archivierung.xlsx` | Eingabe-Excel |
+| `--source-sheet` | `Metadaten` (Auto-Erkennung als Fallback) | Quell-Sheet mit Roh-Metadaten |
+| `--target-sheet` | `Anbietungsliste` | Ziel-Sheet für das Mapping |
+| `--dry-run` | — | Vorschau in der Konsole, keine Dateiänderung |
+
+```bash
+# Vorschau ohne Schreiben
+python map-to-anbietungsliste.py --dry-run
+
+# Anderes Quell-Sheet (falls umbenannt)
+python map-to-anbietungsliste.py --source-sheet Metadaten
+```
+
+Das Quell-Sheet wird bevorzugt unter dem Namen `Metadaten` gesucht. Fehlt es, erkennt das Script automatisch das erste Sheet mit den erwarteten Spalten (außer `Anbietungsliste`).
 
 ### Umgebungsvariablen ohne `.env`
 
@@ -138,15 +182,27 @@ graph_df = uc6.build_relationship_graph(edges, packages)
 
 | Datei | Inhalt |
 |-------|--------|
-| `output/UC6_Metadaten_Archivierung.xlsx` | Metadatentabelle im Format der Anbietungsliste Forschungsdaten |
+| `output/UC6_Metadaten_Archivierung.xlsx` | Sheet `Metadaten`: Roh-Metadaten; Sheet `Anbietungsliste`: nach `map-to-anbietungsliste.py` |
 | `output/UC6_Relationship_Graph.csv` | Kantenliste des Relationship-Graphen |
 | `output/UC6_Relationship_Graph.json` | Gleicher Graph als JSON |
+| `output/UC6_Resources.csv` | Ressourcen-Tabelle (Dateien/APIs pro Package) |
+| `output/packages/*.json` | Vollständige `package_show`-Metadaten je Datensatz |
 
-Die Excel-Tabelle enthält u. a. Titel, Autor, Formate, Lizenz, Speicherort, `Traversal_Depth` und `Relationship_Count`.
+Die Excel-Tabelle enthält u. a. Titel, Autor, Maintainer, Formate, Lizenz, Lizenzvereinbarung, räumlichen Bezug (GeoJSON), Speicherort, `Traversal_Depth` und `Relationship_Count`.
 
 Der Graph enthält pro Kante: `source_id`, `source_name`, `target_id`, `target_name`, `relationship_type`, `depth`.
 
 ## Architekturübersicht
+
+```
+.env ──► agrihub-uc6.py ──► output/ (Excel, CSV, JSON, packages/)
+                                │
+                                ▼
+                    map-to-anbietungsliste.py ──► Sheet „Anbietungsliste“
+                                │
+                                ▼
+                    visualise-relations.py ──► output/uc6_relationship_graph.png
+```
 
 ```
 .env ──► _load_config()
@@ -157,12 +213,15 @@ Der Graph enthält pro Kante: `source_id`, `source_name`, `target_id`, `target_n
               ▼
        harvest_linked_assets()     ◄── BFS-Traversierung
               │
-      ┌───────┴───────┐
-      ▼               ▼
-build_archiving_table()   build_relationship_graph()
-      │               │
-      ▼               ▼
-  output/*.xlsx     output/*.csv / output/*.json
+      ┌───────┼───────┬──────────────┐
+      ▼       ▼       ▼              ▼
+build_archiving_table()  build_relationship_graph()  build_resources_table()  export_package_json()
+      │       │       │              │
+      ▼       ▼       ▼              ▼
+  output/*.xlsx  output/*.csv/json  output/UC6_Resources.csv  output/packages/*.json
+      │
+      ▼
+map-to-anbietungsliste.py  ──►  Sheet „Anbietungsliste“ in derselben Excel-Datei
 ```
 
 ### 1. Client (`CKANAgriHubClient`)
@@ -183,7 +242,13 @@ Zentrale Schnittstelle zur CKAN-API:
 ### 3. Export
 
 - **`build_archiving_table()`** — erzeugt die Archivierungstabelle aus gecachten Package-Metadaten (kein doppelter API-Abruf)
-- **`main`** — schreibt Excel, CSV und JSON
+- **`main`** — schreibt Excel (Sheet `Metadaten`), CSV, JSON und Package-JSON-Dumps
+
+### 4. Anbietungsliste (`map-to-anbietungsliste.py`)
+
+- Mappt Roh-Metadaten auf die Vorlage *Anbietungsliste_Forschungsdaten*
+- Heuristiken für Herkunft, personenbezogene Daten, Nachnutzung und Archivwert
+- Schreibt formatiertes Sheet `Anbietungsliste` in dieselbe Excel-Datei
 
 ### Traversierungslogik
 

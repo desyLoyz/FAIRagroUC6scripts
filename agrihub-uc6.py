@@ -517,24 +517,52 @@ class CKANAgriHubClient:
         return packages, edges
 
 
-def _parse_author(author_field) -> str:
-    """Parse AgriHUB author field (JSON string or list) into readable names."""
-    if not author_field:
+def _parse_person_field(person_field, name_key: str) -> str:
+    """Parse AgriHUB person field (JSON string or list) into readable names."""
+    if not person_field:
         return ""
-    if isinstance(author_field, str):
+    if isinstance(person_field, str):
         try:
-            author_field = json.loads(author_field)
+            person_field = json.loads(person_field)
         except json.JSONDecodeError:
-            return author_field
-    if isinstance(author_field, list):
+            return person_field
+    if isinstance(person_field, list):
         names = []
-        for entry in author_field:
+        for entry in person_field:
             if isinstance(entry, dict):
-                names.append(entry.get("author_name", ""))
+                names.append(entry.get(name_key, ""))
             else:
                 names.append(str(entry))
         return ", ".join(n for n in names if n)
-    return str(author_field)
+    return str(person_field)
+
+
+def _parse_author(author_field) -> str:
+    """Parse AgriHUB author field (JSON string or list) into readable names."""
+    return _parse_person_field(author_field, "author_name")
+
+
+def _parse_maintainer(maintainer_field) -> str:
+    """Parse AgriHUB maintainer field (JSON string or list) into readable names."""
+    return _parse_person_field(maintainer_field, "maintainer_name")
+
+
+def _format_licence_agreement(licence_agreement) -> str:
+    """Format licence_agreement list or scalar as readable string."""
+    if not licence_agreement:
+        return ""
+    if isinstance(licence_agreement, list):
+        return ", ".join(str(item) for item in licence_agreement)
+    return str(licence_agreement)
+
+
+def _format_spatial(spatial) -> str:
+    """Serialize spatial metadata (GeoJSON string or dict) for export."""
+    if not spatial:
+        return ""
+    if isinstance(spatial, dict):
+        return json.dumps(spatial, ensure_ascii=False)
+    return str(spatial)
 
 
 def _relationship_count(pkg_id: str, edges: List[RelationshipEdge]) -> int:
@@ -558,6 +586,7 @@ def build_archiving_table(
             "Art der Daten": art_der_daten,
             "Herkunft der Daten": (meta.get("organization") or {}).get("title"),
             "Autor": _parse_author(meta.get("author")),
+            "Maintainer": _parse_maintainer(meta.get("maintainer")),
             "Dateiformat": formate or "(kein Format angegeben)",
             "Erhebungsbeginn": meta.get("begin_collection_date", "-"),
             "Erhebungsende": meta.get("end_collection_date", "-"),
@@ -565,8 +594,11 @@ def build_archiving_table(
             "Metadaten geändert": meta.get("metadata_modified"),
             "Speicherort": f"{client.base_url}/dataset/{meta.get('name')}",
             "Beschreibung": (meta.get("notes") or "").split("\n")[0][:150],
+            "Beschreibung (vollständig)": meta.get("notes") or "",
             "Tags": ", ".join(t["name"] for t in meta.get("tags", [])),
             "Lizenz": meta.get("license_title"),
+            "Lizenzvereinbarung": _format_licence_agreement(meta.get("licence_agreement")),
+            "Räumlicher Bezug": _format_spatial(meta.get("spatial")),
             "Zugriffsbeschränkt": "Ja" if restricted else "Nein",
             "Traversal_Depth": meta.get("_traversal_depth", 0),
             "Relationship_Count": _relationship_count(pkg_id, edges),
@@ -574,6 +606,45 @@ def build_archiving_table(
             "Package_Name": meta.get("name"),
         })
     return pd.DataFrame(rows)
+
+
+def build_resources_table(packages: Dict[str, Dict]) -> pd.DataFrame:
+    """Flatten package resources into a tabular export."""
+    rows = []
+    for pkg_id, meta in sorted(packages.items(), key=lambda x: x[1].get("_traversal_depth", 0)):
+        for resource in meta.get("resources", []):
+            rows.append({
+                "Package_ID": pkg_id,
+                "Package_Name": meta.get("name"),
+                "Resource_ID": resource.get("id"),
+                "Resource_Name": resource.get("name"),
+                "Description": resource.get("description"),
+                "Format": resource.get("format"),
+                "MIME_Type": resource.get("mimetype"),
+                "Size": resource.get("size"),
+                "URL": resource.get("url"),
+                "URL_Type": resource.get("url_type"),
+                "Restricted_Level": resource.get("restricted_level"),
+                "Resource_Type": resource.get("resource_type"),
+                "Position": resource.get("position"),
+                "Created": resource.get("created"),
+                "Last_Modified": resource.get("last_modified"),
+                "Metadata_Modified": resource.get("metadata_modified"),
+                "Datastore_Active": resource.get("datastore_active"),
+            })
+    return pd.DataFrame(rows)
+
+
+def export_package_json(packages: Dict[str, Dict], output_dir: Path) -> int:
+    """Write full package_show dicts to output_dir/packages/{name}.json."""
+    packages_dir = output_dir / "packages"
+    packages_dir.mkdir(parents=True, exist_ok=True)
+    for meta in packages.values():
+        export_meta = {key: value for key, value in meta.items() if not key.startswith("_")}
+        path = packages_dir / f"{meta['name']}.json"
+        with path.open("w", encoding="utf-8") as handle:
+            json.dump(export_meta, handle, ensure_ascii=False, indent=2)
+    return len(packages)
 
 
 def build_relationship_graph(
@@ -618,17 +689,29 @@ if __name__ == "__main__":
 
     df = build_archiving_table(client, packages, edges)
     graph_df = build_relationship_graph(edges, packages)
+    resources_df = build_resources_table(packages)
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     metadata_path = OUTPUT_DIR / "UC6_Metadaten_Archivierung.xlsx"
     graph_csv_path = OUTPUT_DIR / "UC6_Relationship_Graph.csv"
     graph_json_path = OUTPUT_DIR / "UC6_Relationship_Graph.json"
+    resources_path = OUTPUT_DIR / "UC6_Resources.csv"
+    packages_dir = OUTPUT_DIR / "packages"
 
-    df.to_excel(metadata_path, index=False)
+    df.to_excel(metadata_path, index=False, sheet_name="Metadaten")
     graph_df.to_csv(graph_csv_path, index=False)
     graph_df.to_json(graph_json_path, orient="records", indent=2)
+    resources_df.to_csv(resources_path, index=False)
+    package_json_count = export_package_json(packages, OUTPUT_DIR)
 
-    logger.info("%d packages, %d relationships exported.", len(df), len(graph_df))
+    logger.info(
+        "%d packages, %d relationships, %d resources exported.",
+        len(df),
+        len(graph_df),
+        len(resources_df),
+    )
     logger.info("Metadata: %s", metadata_path)
     logger.info("Graph: %s", graph_csv_path)
+    logger.info("Resources: %s", resources_path)
+    logger.info("Package JSON: %d files in %s", package_json_count, packages_dir)
