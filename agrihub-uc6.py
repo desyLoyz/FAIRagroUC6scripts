@@ -5,6 +5,7 @@ import re
 import time
 from collections import deque
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -37,6 +38,8 @@ class _AuthorizationRedactionFilter(logging.Filter):
 
 
 logger.addFilter(_AuthorizationRedactionFilter())
+
+OUTPUT_DIR = Path("output")
 
 
 def _safe_log_url(url: str) -> str:
@@ -616,13 +619,16 @@ if __name__ == "__main__":
     df = build_archiving_table(client, packages, edges)
     graph_df = build_relationship_graph(edges, packages)
 
-    metadata_path = "UC6_Metadaten_Archivierung.xlsx"
-    graph_path = "UC6_Relationship_Graph.csv"
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    metadata_path = OUTPUT_DIR / "UC6_Metadaten_Archivierung.xlsx"
+    graph_csv_path = OUTPUT_DIR / "UC6_Relationship_Graph.csv"
+    graph_json_path = OUTPUT_DIR / "UC6_Relationship_Graph.json"
 
     df.to_excel(metadata_path, index=False)
-    graph_df.to_csv(graph_path, index=False)
-    graph_df.to_json("UC6_Relationship_Graph.json", orient="records", indent=2)
+    graph_df.to_csv(graph_csv_path, index=False)
+    graph_df.to_json(graph_json_path, orient="records", indent=2)
 
     logger.info("%d packages, %d relationships exported.", len(df), len(graph_df))
     logger.info("Metadata: %s", metadata_path)
-    logger.info("Graph: %s", graph_path)
+    logger.info("Graph: %s", graph_csv_path)

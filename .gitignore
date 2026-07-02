@@ -1,6 +1,5 @@
 .env
-*.xlsx
-*.csv
+output/
 .~lock.*
 __pycache__/
 .venv/

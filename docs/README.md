@@ -80,15 +80,15 @@ Das Script:
 1. Lädt die Konfiguration aus `.env`
 2. Verbindet sich authentifiziert mit AgriHUB
 3. Startet BFS-Traversierung ab `UC6_ROOT_PACKAGE`
-4. Schreibt drei Ausgabedateien ins Projektverzeichnis
+4. Schreibt drei Ausgabedateien in das Verzeichnis `output/`
 
 **Erwartete Log-Ausgabe:**
 
 ```
 INFO: Starte Harvesting ab: FAIRagro UC6 (fairagro-uc6)
 INFO: 21 packages, 154 relationships exported.
-INFO: Metadata: UC6_Metadaten_Archivierung.xlsx
-INFO: Graph: UC6_Relationship_Graph.csv
+INFO: Metadata: output/UC6_Metadaten_Archivierung.xlsx
+INFO: Graph: output/UC6_Relationship_Graph.csv
 ```
 
 ### Umgebungsvariablen ohne `.env`
@@ -138,9 +138,9 @@ graph_df = uc6.build_relationship_graph(edges, packages)
 
 | Datei | Inhalt |
 |-------|--------|
-| `UC6_Metadaten_Archivierung.xlsx` | Metadatentabelle im Format der Anbietungsliste Forschungsdaten |
-| `UC6_Relationship_Graph.csv` | Kantenliste des Relationship-Graphen |
-| `UC6_Relationship_Graph.json` | Gleicher Graph als JSON |
+| `output/UC6_Metadaten_Archivierung.xlsx` | Metadatentabelle im Format der Anbietungsliste Forschungsdaten |
+| `output/UC6_Relationship_Graph.csv` | Kantenliste des Relationship-Graphen |
+| `output/UC6_Relationship_Graph.json` | Gleicher Graph als JSON |
 
 Die Excel-Tabelle enthält u. a. Titel, Autor, Formate, Lizenz, Speicherort, `Traversal_Depth` und `Relationship_Count`.
 
@@ -162,7 +162,7 @@ Der Graph enthält pro Kante: `source_id`, `source_name`, `target_id`, `target_n
 build_archiving_table()   build_relationship_graph()
       │               │
       ▼               ▼
-  .xlsx Export      .csv / .json Export
+  output/*.xlsx     output/*.csv / output/*.json
 ```
 
 ### 1. Client (`CKANAgriHubClient`)
@@ -215,7 +215,7 @@ Packages oder Relationships ohne Zugriffsrecht werden mit einer Warnung überspr
 
 ### Kein dediziertes CLI-Interface
 
-Das Script hat aktuell keine `argparse`-Parameter. Ausgabepfade und Root-Package werden über `.env` bzw. Umgebungsvariablen gesteuert; Ausgabedateinamen sind im `__main__`-Block fest codiert.
+Das Script hat aktuell keine `argparse`-Parameter. Ausgabepfade und Root-Package werden über `.env` bzw. Umgebungsvariablen gesteuert; Ausgabedateien werden im Verzeichnis `output/` abgelegt.
 
 ### Rate Limiting und Laufzeit
 
